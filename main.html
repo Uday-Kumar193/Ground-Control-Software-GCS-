@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Advanced CanSat GCS | India Space Lab</title>
+  <!-- External CSS -->
+  <link rel="stylesheet" href="styles.css">
+  <!-- Leaflet CSS (required for map) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Three.js import map (for 3D orientation) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.128.0/build/three.module.js"
+      }
+    }
+  </script>
+  <style>
+    /* Footer styles (also add to your styles.css) */
+    .footer {
+      text-align: center;
+      margin-top: 40px;
+      padding: 20px;
+      font-size: 0.9rem;
+      color: #8aaec0;
+      border-top: 1px solid #1e2f4b;
+      font-family: monospace;
+      letter-spacing: 1px;
+    }
+  </style>
+</head>
+<body>
+<div class="dashboard">
+  <!-- TOP CONTROL BAR -->
+  <div class="top-bar">
+    <div class="btn-group">
+      <button id="btnStart" class="btn btn-primary">▶ START TM</button>
+      <button id="btnStop" class="btn">⏹️ STOP</button>
+      <button id="btnExportCSV" class="btn">📎 CSV</button>
+      <button id="btnExportJSON" class="btn">📋 JSON</button>
+      <button id="btnExportGraph" class="btn">📊 GRAPH PNG</button>
+      <button id="btnSyncTime" class="btn">🕒 SYNC TIME</button>
+      <button id="btnResetPacket" class="btn btn-warning">🔄 RESET</button>
+      <button id="btnRecord" class="btn btn-success">💾 RECORD SESSION</button>
+      <button id="btnPlayback" class="btn">📼 PLAYBACK LAST</button>
+      <button id="btnSerialConnect" class="btn">🔌 WebSerial</button>
+    </div>
+    <div class="status-badge" id="timeSyncDisplay">GCS READY</div>
+  </div>
+
+  <!-- MAIN GRID: Telemetry + Health + Mission Control -->
+  <div class="grid-2col">
+    <!-- LEFT COLUMN: Telemetry, Error Code, Advanced Settings -->
+    <div class="card">
+      <div class="card-title">📡 TELEMETRY & MISSION HEALTH</div>
+      <div class="telemetry-panels">
+        <div class="tele-box">
+          <h3>🚀 CONTAINER</h3>
+          <table class="tele-table">
+            <tr><td>Altitude (m)<td id="cont_alt">0.00</td> </tr>
+            <tr><td>Temp (°C)<td id="cont_temp">0.0</td> </tr>
+            <tr><td>Pressure (hPa)<td id="cont_press">1013.2</td> </tr>
+            <tr><td>Descent Rate (m/s)<td id="cont_descent">0.00</td> </tr>
+            <tr><td>Battery (V)<td id="cont_batt">0.0</td> </tr>
+            <tr><td>RPY (°)<td id="cont_rpy">0/0/0</td> </tr>
+          </table>
+        </div>
+        <div class="tele-box">
+          <h3>📦 PAYLOAD</h3>
+          <table class="tele-table">
+            <tr><td>Separation<td id="pay_sep">NOT</td> </tr>
+            <tr><td>Emergency Chute<td id="pay_chute">INACTIVE</td> </tr>
+            <tr><td>Payload Temp<td id="pay_temp">0.0°C</td> </tr>
+            <tr><td>Payload Volt<td id="pay_volt">0.0V</td> </tr>
+            <tr><td>GPS Fix<td id="pay_gps">🔴 LOST</td> </tr>
+            <tr><td>RSSI (dBm)<td id="rssi_val">-45</td> </tr>
+          </table>
+        </div>
+      </div>
+      <!-- 4-digit Error Code System -->
+      <div class="error-digits" id="errorCodeContainer">
+        <div class="digit-card"><div>D1: DESCENT</div><div id="digit1" class="digit-value digit-ok">0</div></div>
+        <div class="digit-card"><div>D2: GPS</div><div id="digit2" class="digit-value digit-ok">0</div></div>
+        <div class="digit-card"><div>D3: SEP</div><div id="digit3" class="digit-value digit-ok">0</div></div>
+        <div class="digit-card"><div>D4: CHUTE</div><div id="digit4" class="digit-value digit-ok">0</div></div>
+      </div>
+      <div class="health-row">
+        <div class="health-score">❤️ HEALTH: <span id="healthPercent">100</span>%</div>
+        <div><span id="missionPhase" class="status-badge">🚀 ASCENT</span></div>
+      </div>
+      <!-- Advanced Threshold Controls -->
+      <div class="advanced-row">
+        <span class="slider-label">⚙️ Descent Safe Range (m/s):</span>
+        <input type="range" id="descentMin" min="5" max="12" step="0.5" value="8"> 
+        <span id="minVal">8.0</span> - 
+        <input type="range" id="descentMax" min="5" max="15" step="0.5" value="10"> 
+        <span id="maxVal">10.0</span>
+        <button id="btnAlertToggle" class="btn">🔔 AUDIO ALERTS ON</button>
+      </div>
+      <div class="command-status" id="cmdExecStatus">✔️ STANDBY</div>
+    </div>
+
+    <!-- RIGHT COLUMN: Mission Control + Event Log + Packet Stats -->
+    <div class="card">
+      <div class="card-title">🎛️ MISSION CONTROL & TIMELINE</div>
+      <div class="mission-panel">
+        <button id="cmdSeparate" class="btn cmd-btn">⚡ MANUAL SEPARATION</button>
+        <button id="cmdParachute" class="btn cmd-btn btn-danger">🪂 EMERGENCY PARACHUTE</button>
+        <button id="cmdRedundant" class="btn cmd-btn">🔄 REDUNDANT ACTIVATION</button>
+      </div>
+      <div class="card-title" style="margin-top: 12px;">📋 EVENT LOG</div>
+      <div id="eventLog" class="event-log">
+        <div class="event-entry">🟢 System ready</div>
+      </div>
+      <div class="packet-stats">
+        📊 Packet count: <span id="packetCount">0</span> | 
+        🕒 Last packet: <span id="lastPacketTime">--</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- REAL-TIME GRAPHS (5) -->
+  <div class="graphs-area">
+    <div class="graph-container"><canvas id="altitudeChart"></canvas><div>ALTITUDE (m)</div></div>
+    <div class="graph-container"><canvas id="pressureChart"></canvas><div>PRESSURE (hPa)</div></div>
+    <div class="graph-container"><canvas id="tempChart"></canvas><div>TEMP (°C)</div></div>
+    <div class="graph-container"><canvas id="descentChart"></canvas><div>DESCENT RATE</div></div>
+    <div class="graph-container"><canvas id="batteryChart"></canvas><div>BATTERY (V)</div></div>
+  </div>
+
+  <!-- MAP + 3D ORIENTATION + VIDEO + ARTIFICIAL HORIZON -->
+  <div class="map-video-row">
+    <div class="card"><div id="map"></div><div>🗺️ GPS TRACK (live path)</div></div>
+    <div class="card"><canvas id="orientationCanvas"></canvas><div>📐 3D ORIENTATION (Roll/Pitch/Yaw)</div></div>
+    <div class="card video-feed">
+      <div class="card-title">🎥 VIDEO & HORIZON</div>
+      <video id="liveVideo" autoplay playsinline muted></video>
+      <div class="btn-group" style="justify-content:center; margin-top: 5px;">
+        <button id="startCam" class="btn btn-primary">📷 START CAM</button>
+        <button id="stopCam" class="btn">⏹️ STOP</button>
+      </div>
+      <canvas id="horizonCanvas"></canvas>
+      <div>🪁 Artificial Horizon</div>
+    </div>
+  </div>
+</div>
+
+<!-- FOOTER with your name -->
+<footer class="footer">
+     <p>&copy; 2026 Uday Kumar. All Rights Reserved. | Designed <i class="fas fa-heart"></i> by Me</p>
+</footer>
+
+<!-- External JavaScript (module type for Three.js) -->
+<script type="module" src="script.js"></script>
+</body>
+</html>
